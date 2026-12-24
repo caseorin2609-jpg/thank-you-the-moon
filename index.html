@@ -290,7 +290,7 @@ const tube=()=>new Promise((ok,no)=>{
   set currentTime(v){base=v;w=clock();hold=w+1200;if(started)P.seekTo(v+VIDEO.shift,true)},
   set volume(v){P.setVolume(Math.round(v*100))},set muted(m){m?P.mute():P.unMute()},
   play(){if(started)P.playVideo();else{started=true;hold=clock()+1200;P.loadVideoById({videoId:VIDEO.id,startSeconds:base+VIDEO.shift})}
-   clearTimeout(wait);wait=setTimeout(()=>{if(S.play&&Sound.is(a)&&state!==1&&state!==3){note='Press play on the video to start the song';say()}},4000)},
+   clearTimeout(wait);wait=setTimeout(()=>{if(S.play&&Sound.is(a)&&state!==1&&state!==3){note='The song starts after the ad. If the video isn’t moving, press play on it';say()}},4000)},
   pause(){clearTimeout(wait);if(started){base=this.currentTime;P.pauseVideo()}}};
  const change=n=>{if(state===1&&n!==1)base=a.currentTime;state=n;w=clock();if(!Sound.is(a)){if(n===1)P.pauseVideo();return}
   if(n===1){if(note){note='';say()}if(!S.play)S.open?toggle(true):P.pauseVideo()}
