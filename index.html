@@ -309,6 +309,7 @@ function day(p,o){
 }
 
 /* ───────── 매 프레임 ───────── */
+const Z={k:1,x:0,y:0,on:false};                                    // 두 손가락 확대: 배율과 밀린 거리(px)
 const YAW=.6,LOW=.2,HIGH=.85,view={yaw:0,pitch:null,y:0,p:.1,vy:0};let W=1,H=1,dpr=1;
 const M={x:0,y:0,on:false,down:null},ray=new THREE.Raycaster,nd=new THREE.Vector2,flat=new THREE.Plane(V3(0,1,0),-DISC_Y);
 function size(){W=innerWidth;H=innerHeight;dpr=Math.min(devicePixelRatio||1,2);gl.setPixelRatio(dpr);gl.setSize(W,H,false);G.res.value.set(W*dpr,H*dpr);cam.aspect=W/H}
@@ -340,7 +341,8 @@ function step(t){
  const e=still?1:1-Math.exp(-dt*7);view.y+=(view.yaw-view.y)*e;view.p+=(want-view.p)*e;
  const tan=Math.tan(14*PI/180),hh=mix(mix(1.42,1.62,pull),2.36,op),hw=mix(wide?2.1:mix(1.3,1.95,pull),wide?2.55:2.05,op),d=Math.max(hh/tan,hw/tan/cam.aspect)+mix(0,.35,op),cx=mix(.42*pull,0,op),cy=mix(1,1.66,op);
  cam.position.set(cx+Math.sin(view.y)*Math.cos(view.p)*d,cy+Math.sin(view.p)*d,Math.cos(view.y)*Math.cos(view.p)*d);cam.lookAt(cx,cy,0);
- cam.setViewOffset(W,H,wide?-Math.min(70,W*.04):0,wide?0:-H*.03,W,H);cam.updateMatrixWorld();
+ if(!Z.on&&Z.k>1){const k=Z.k<1.002||still?1:1+(Z.k-1)*Math.exp(-dt*6),q=(k-1)/(Z.k-1);Z.k=k;Z.x*=q;Z.y*=q}              // 손을 놓으면 스르르 제자리로
+ cam.setViewOffset(W*Z.k,H*Z.k,(wide?-Math.min(70,W*.04):0)*Z.k-Z.x,(wide?0:-H*.03)*Z.k-Z.y,W,H);cam.updateMatrixWorld();
 
  // 해와 달. 해가 도시 뒤로 지고, 정전이 되고, 달이 떠오른다
  air.rotation.y=view.y;air.visible=o>.6;const rise=ease((o-.6)/.4);
@@ -369,6 +371,20 @@ const angle=()=>{aim();const q=ray.ray.intersectPlane(flat,V3());return q?Math.a
 let hovered='';
 function hover(){if(M.down||!M.on||M.touch)return;const h=pick(),k=h?(h.userData.car?'car':h.userData.k):'';cv.classList.toggle('hot',!S.open?!!h:k==='car'||k==='sleeve');if(k!==hovered){hovered=k;say()}}
 const at=e=>{M.x=e.clientX;M.y=e.clientY;M.on=true;M.touch=e.pointerType==='touch'};
+/* 두 손가락으로 벌리면 그 자리를 중심으로 확대, 놓으면 돌아온다 (맥 트랙패드의 벌리기도 같다) */
+const fingers=new Map;let pinch=null,wheelEnd=0;
+const zoomAt=(k,mx,my,cx,cy)=>{Z.k=clamp(k,1,4);Z.x=clamp(mx-cx*Z.k,W*(1-Z.k),0);Z.y=clamp(my-cy*Z.k,H*(1-Z.k),0)};
+const spread=()=>{const[a,b]=[...fingers.values()];return{d:Math.max(20,Math.hypot(a.x-b.x,a.y-b.y)),x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
+const release=()=>{if(S.drag){const t=S.hold;S.drag=null;Sound.seek(t);Sound.hush(false);say()}M.down=null;view.vy=0;cv.classList.remove('grab')};
+const lift=e=>{fingers.delete(e.pointerId);if(pinch&&fingers.size<2){pinch=null;Z.on=false;M.on=false}};
+cv.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(fingers.size===2){release();const s=spread();pinch={d:s.d,k:Z.k,cx:(s.x-Z.x)/Z.k,cy:(s.y-Z.y)/Z.k};Z.on=true}
+ if(fingers.size>1){try{cv.setPointerCapture(e.pointerId)}catch{}e.stopImmediatePropagation()}});
+cv.addEventListener('pointermove',e=>{if(!fingers.has(e.pointerId))return;fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pinch){const s=spread();zoomAt(pinch.k*s.d/pinch.d,s.x,s.y,pinch.cx,pinch.cy);e.stopImmediatePropagation()}});
+for(const n of ['pointerup','pointercancel','lostpointercapture'])cv.addEventListener(n,lift);
+cv.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();Z.on=true;zoomAt(Z.k*Math.exp(-e.deltaY*.012),e.clientX,e.clientY,(e.clientX-Z.x)/Z.k,(e.clientY-Z.y)/Z.k);clearTimeout(wheelEnd);wheelEnd=setTimeout(()=>{Z.on=false},260)},{passive:false});
+document.addEventListener('gesturestart',e=>e.preventDefault(),{passive:false});
 cv.addEventListener('pointerdown',e=>{if(e.button)return;at(e);const h=pick();try{cv.setPointerCapture(e.pointerId)}catch{}
  M.down={x:M.x,y:M.y,px:M.x,py:M.y,h,moved:false,a:S.open&&S.o===1&&h===disc?angle():null,t:performance.now()};view.vy=0});
 cv.addEventListener('pointermove',e=>{at(e);const d=M.down;if(!d)return;
@@ -410,7 +426,7 @@ function say(){
  await Promise.all(Object.entries(ART).map(([k,s])=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>{ims[k]=i;loadTex(i,k);ok()};i.onerror=no;i.src=s})));
  build();size();addEventListener('resize',size);say();requestAnimationFrame(frame);
  const song=async()=>{for(const n of SONGS)try{await Sound.use(encodeURIComponent(n)+(n===SONGS[0]?'#t='+TRACK.start:''),'Thank You by Dido',location.protocol!=='file:');return true}catch{}};
- if(/[?&]check/.test(location.search)){const d=document.createElement('pre');d.style.cssText='position:fixed;left:8px;right:8px;top:46%;margin:0;padding:8px;background:#000c;color:#fff;font:12px/1.4 monospace;white-space:pre-wrap;pointer-events:none;z-index:9';document.body.append(d);let n=0,er='';const c=()=>{n++;requestAnimationFrame(c)};c();addEventListener('error',e=>er=e.message);setInterval(()=>{d.textContent='v11  '+n+' fps\n'+Sound.info+(still?'\nreduced motion':'')+(er?'\n'+er:'');n=0},1000)}
+ if(/[?&]check/.test(location.search)){const d=document.createElement('pre');d.style.cssText='position:fixed;left:8px;right:8px;top:46%;margin:0;padding:8px;background:#000c;color:#fff;font:12px/1.4 monospace;white-space:pre-wrap;pointer-events:none;z-index:9';document.body.append(d);let n=0,er='';const c=()=>{n++;requestAnimationFrame(c)};c();addEventListener('error',e=>er=e.message);setInterval(()=>{d.textContent='v12  zoom '+Z.k.toFixed(2)+'  '+n+' fps\n'+Sound.info+(still?'\nreduced motion':'')+(er?'\n'+er:'');n=0},1000)}
  await song();Sound.ready();say()
 })();
 }
