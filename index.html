@@ -49,11 +49,11 @@ body.drop::after{content:"Drop the song to play it";position:fixed;inset:14px;bo
  <div id="scenes"></div>
 </aside>
 <footer id="foot">
- <p id="msg" aria-live="polite">Click the album to take out the record</p>
+ <p id="msg" aria-live="polite">Loading the album</p>
  <button id="song" hidden>Choose song</button>
  <button id="face" hidden>Face front</button>
  <button id="shut" hidden>Close</button>
- <button id="go">Open</button>
+ <button id="go" hidden>Open</button>
 </footer>
 <input id="file" type="file" accept="audio/*,.mp3,.m4a,.wav" hidden>
 <script src="art.js"></script>
@@ -219,7 +219,7 @@ const flick=p=>Math.sin(p*2600)>.1;                               // 꺼지기 �
 const now=()=>S.drag==='disc'?S.hold:Sound.time();
 const wrapNow=()=>now()+S.slip;
 const Sound=(()=>{
- let ac=null,out,an,bins,el=null,name='',t0=0,ck=0,cw=performance.now(),la=-1,hold=0,blocked=false,next=0,noise,crackle,send,url=null,tr=null,waiting=true,pend=null,late=0,songG,fx,zap,lastP=0,lastV=-1;
+ let ac=null,out,an,bins,el=null,name='',t0=0,ck=0,cw=performance.now(),la=-1,hold=0,blocked=false,stuck=false,flow=false,want=false,again=0,since=0,fa=0,ft=0,idle=0,next=0,noise,crackle,send,url=null,tr=null,waiting=true,pend=null,late=0,songG,fx,zap,lastP=0,lastV=-1;
  const boot=()=>{if(ac)return;ac=new(window.AudioContext||window.webkitAudioContext)();try{navigator.audioSession.type='playback'}catch{}out=ac.createGain();out.gain.value=0;const c=ac.createDynamicsCompressor();out.connect(c);c.connect(ac.destination);
   an=ac.createAnalyser();an.fftSize=512;an.smoothingTimeConstant=.55;bins=new Uint8Array(an.frequencyBinCount);songG=ac.createGain();songG.connect(ac.destination);
   noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
@@ -252,16 +252,23 @@ const Sound=(()=>{
  /* 화면의 시계. 소리와 따로 스스로 흐르고, 소리가 실제로 나아가고 있을 때만 거기에 맞춘다
     → 폰이 노래를 막거나 늦게 불러와도 해·차·판은 멈추지 않는다 */
  const raw=()=>{const n=performance.now(),dt=Math.min(1,(n-cw)/1000);cw=n;if(!S.play||S.drag==='disc')return ck;ck+=dt;
-  if(!el||el.paused||n<hold)return ck;const a=el.currentTime-(tr?tr.start:0);if(a===la)return ck;const first=la===-1;la=a;if(first)return ck;
+  if(!el||el.paused||n<hold||want){ft=0;return ck}const a=el.currentTime-(tr?tr.start:0);
+  if(!ft||a<fa-1){ft=n;fa=a}else if(n-ft>700){flow=(a-fa)*1000/(n-ft)>.5;ft=n;fa=a;                         // 0.7초마다 소리가 정말 나아가는지 잰다
+   if(!flow&&el.readyState>2&&!document.hidden){if(++idle>2&&!stuck){stuck=blocked=true;setTimeout(say)}}else{idle=0;if(flow&&blocked){stuck=blocked=false;setTimeout(say)}}}
+  if(!flow||a===la)return ck;la=a;
   const e=a-ck;if(Math.abs(e)<.3)ck+=e*.2;else{const c=S.cycle;S.slip+=mod(ck-a+c/2,c)-c/2;ck=a}return ck};
  const beatClock=()=>ac.currentTime-t0;                                                                    // 기본 음악의 박자는 오디오 시계로
- const align=()=>{if(!el)return;const d=tr?tr.to-tr.from:el.duration,w=tr?tr.from+mod(ck+tr.start-tr.from,d):isFinite(d)?mod(ck,d):0;if(Math.abs(el.currentTime-w)>.15)el.currentTime=w;ck=w-(tr?tr.start:0);la=-1;hold=performance.now()+500};
+ const align=()=>{if(!el)return;const d=tr?tr.to-tr.from:el.duration,w=tr?tr.from+mod(ck+tr.start-tr.from,d):isFinite(d)?mod(ck,d):0;if(Math.abs(el.currentTime-w)>.15){el.currentTime=w;want=true;again=performance.now()+500}ck=w-(tr?tr.start:0);la=-1;hold=performance.now()+400;ft=0};
  setInterval(()=>{if(!ac||el||waiting||!S.play||S.drag==='disc')return;if(ac.state!=='running')return;if(Math.abs(beatClock()-raw())>.15){t0=ac.currentTime-raw();next=0}const E=S.cycle/64,t=beatClock();if(next<t/E)next=Math.ceil(t/E);while(next*E<t+(document.hidden?1.4:.18)){beat(next,t0+next*E+.01);next++}},40);
  // 정전: 지지직거리다 툭 꺼지며 노래가 작아지고, 달이 뜨면 돌아온다
  const duck=p=>1-.9*smooth((p-.558)/.008)*(1-smooth((p-.69)/.05));
  function mix_(){if(!ac)return;const on=S.play&&S.o>.9&&S.drag!=='disc',p=mod((S.drag==='disc'?S.hold:raw())/S.cycle,1),t=ac.currentTime,cut=p>.545&&p<.572&&!flick(p);
-  if(el&&tr){const c=el.currentTime;if(c>=tr.to)el.currentTime=c-tr.to+tr.from;else if(c<tr.from-.1&&!el.seeking)el.currentTime=tr.from}
-  if(el){const v=S.play?duck(p)*(cut?.4:1):1;if(Math.abs(v-lastV)>.004){lastV=v;if(el.wired)songG.gain.setTargetAtTime(v,t,.012);else el.volume=clamp(v)}
+  if(el&&tr){const c=el.currentTime;if(c>=tr.to)el.currentTime=c-tr.to+tr.from;}
+  /* 폰은 재생 직후의 '이 지점으로 이동'을 무시하기도 한다: 제자리에 갈 때까지 다시 보내고, 그동안은 소리를 내지 않는다(인트로가 들리지 않게) */
+  if(el&&tr&&!want&&!el.paused&&el.currentTime<tr.from-.1){want=true;again=0}
+  if(!want||!el||el.paused)since=t;else if(!el.seeking&&t-since>6&&!stuck){want=false;stuck=blocked=true;say()}   // 끝내 안 가면 눌러서 다시 튼다
+  if(el&&want&&!el.seeking){const d=raw()+(tr?tr.start:0)-el.currentTime,D=tr?tr.to-tr.from:el.duration||1e9;if(Math.abs(mod(d+D/2,D)-D/2)<.4&&(!tr||el.currentTime>tr.from-.1))want=false;else if(performance.now()>again)align()}
+  if(el){const v=want&&!el.paused?0:S.play?duck(p)*(cut?.4:1):1;if(Math.abs(v-lastV)>.004){lastV=v;if(el.wired)songG.gain.setTargetAtTime(v,t,.012);else el.volume=clamp(v)}
    if(on&&lastP<.5625&&p>=.5625&&p-lastP<.05){const e=ac.createGain();e.gain.setValueAtTime(.2,t);e.gain.exponentialRampToValueAtTime(.001,t+1.8);e.connect(ac.destination);osc('sawtooth',98,t,1.8,e).frequency.exponentialRampToValueAtTime(18,t+1.7)}}   // 전기가 내려가는 소리
   lastP=p;zap.gain.setTargetAtTime(on?cut?.13:el&&p>.572&&p<.685&&Math.sin(t*31)*Math.sin(t*4.7)>.9?.045:0:0,t,.005);fx.gain.setTargetAtTime(on&&el?smooth((p-.543)/.012)*(1-smooth((p-.67)/.05)):0,t,.03)}
  setInterval(mix_,40);
@@ -272,15 +279,18 @@ const Sound=(()=>{
    if(!el&&pend){pend.play()?.catch(()=>{});clearTimeout(late);late=setTimeout(()=>{if(!el&&S.play){this.ready();say()}},5000)}
    if(el){out.gain.setTargetAtTime(0,ac.currentTime,.1);if(el.paused)align();const a=el,p=a.play();p&&p.then(()=>{if(blocked){blocked=false;say()}},()=>{if(el===a&&S.play&&a.paused){blocked=true;say()}})}else out.gain.setTargetAtTime(.9,ac.currentTime,.25)},
   stop(){if(el)el.pause();else{if(pend)pend.pause();if(ac)ac.suspend()}},
-  back(){if(S.play&&ac&&(ac.state!=='running'||(el||pend)?.paused))this.play()},                          // 소리가 막혀 있으면 다시 튼다
-  get blocked(){return blocked},get info(){return[ac?ac.state:'-',el?(el.paused?'paused ':'playing ')+el.currentTime.toFixed(1)+' r'+el.readyState+(el.error?' e'+el.error.code:''):pend?'loading r'+pend.readyState+' n'+pend.networkState:'none','t '+ck.toFixed(1),S.play?'on':'off',name||'own'].join(' / ')},
+  back(tap){if(tap&&stuck&&el&&S.play){                                                                        // 재생된다면서 멈춰 있으면(아이폰) 효과를 거치지 않는 새 재생기로 바꿔 튼다
+    const o=el,a=new Audio(o.src);a.loop=true;stuck=false;idle=0;flow=false;ft=0;o.pause();el=a;lastV=-1;hold=performance.now()+800;ac.resume();
+    a.onloadedmetadata=()=>{raw();align()};a.play()?.then(()=>{blocked=false;say()},()=>{blocked=stuck=true;say()});return}
+   if(S.play&&ac&&(ac.state!=='running'||(el||pend)?.paused))this.play()},                          // 소리가 막혀 있으면 다시 튼다
+  get blocked(){return blocked},get info(){return[ac?ac.state:'-',el?(el.paused?'paused ':want?'seeking ':'playing ')+el.currentTime.toFixed(1)+' r'+el.readyState+(el.error?' e'+el.error.code:''):pend?'loading r'+pend.readyState+' n'+pend.networkState:'none','t '+ck.toFixed(1),S.play?'on':'off',name||'own'].join(' / ')},
   seek(t){raw();ck=t;if(el)align();else if(ac){t0=ac.currentTime-t;next=Math.ceil(t/(S.cycle/64))}},
   hush(on){if(el)el.muted=on;else if(ac)out.gain.setTargetAtTime(on?.0:.9,ac.currentTime,.05)},
   level(){if(!S.play)return 0;if(!el){const b=raw()/(S.cycle/64),bar=mod(b,64)>>2;return bar===9||bar===10?0:Math.exp(-mod(b,2)*3)}if(tr){const b=raw()*tr.bpm/60,k=Math.floor(b);return Math.exp(-(b-k)*3.2)*(k&1?.6:1)*duck(mod(raw()/S.cycle,1))}if(!el.wired)return 0;an.getByteFrequencyData(bins);let s=0;for(let i=1;i<7;i++)s+=bins[i];return clamp((s/6/255-.55)*2.2)},
   use(src,label,wire){return new Promise((ok,no)=>{const a=new Audio;a.preload='auto';a.loop=true;a.onerror=()=>{if(pend===a)pend=null;no()};pend=a;a.onloadedmetadata=()=>{a.onloadedmetadata=null;const go=el||!src.includes('.')||src.startsWith('blob:')?0:raw();pend=null;clearTimeout(late);const was=S.play;if(!was){a.pause();this.stop()}else if(el)el.pause();if(url&&url!==src)URL.revokeObjectURL(url);url=src.startsWith('blob:')?src:null;
-    boot();if(!was)ac.suspend();el=a;name=label;if(wire){try{const m=ac.createMediaElementSource(a);m.connect(an);m.connect(songG);a.wired=true}catch{}}setCycle();lastV=-1;raw();ck=go;if(!go)S.slip=0;align();if(was)this.play();ok()};a.src=src})}};
+    boot();if(!was)ac.suspend();el=a;name=label;if(wire){try{songG.gain.cancelScheduledValues(0);songG.gain.value=0;const m=ac.createMediaElementSource(a);m.connect(an);m.connect(songG);a.wired=true}catch{}}setCycle();lastV=-1;raw();ck=go;if(!go)S.slip=0;align();if(was)this.play();ok()};a.src=src})}};
 })();
-for(const n of ['visibilitychange','touchend','click','keyup'])document.addEventListener(n,()=>{if(!document.hidden)Sound.back()});addEventListener('pageshow',()=>Sound.back());   // 폰은 손을 뗀 순간에만 소리를 허락하기도 하고, 다른 앱에 다녀오면 끊기도 한다
+for(const n of ['visibilitychange','touchend','click','keyup'])document.addEventListener(n,()=>{if(!document.hidden)Sound.back(n==='touchend'||n==='click')});addEventListener('pageshow',()=>Sound.back());   // 폰은 손을 뗀 순간에만 소리를 허락하기도 하고, 다른 앱에 다녀오면 끊기도 한다
 function toggle(on=!S.play){S.play=on;on?Sound.play():Sound.stop();say()}
 function open(on){if(S.open===on)return;S.open=on;document.body.classList.toggle('shut',!on);view.yaw=0;view.vy=0;view.pitch=null;toggle(on)}
 const wind=(from,to)=>{S.slip+=from-to};                        // 건너뛴 시간은 타임랩스처럼 빠르게 따라간다
@@ -391,7 +401,7 @@ $('scenes').onclick=e=>{const b=e.target.closest('button');if(b)jump(SCENES[b.da
 $('go').onclick=()=>S.open?toggle():open(true);$('shut').onclick=()=>open(false);$('face').onclick=()=>{view.yaw=0;view.pitch=null;view.vy=0;say()};
 let sceneNow=-1;function scene(p){const i=p>=.93||p<.5625?0:p<.69?1:2;if(i!==sceneNow){sceneNow=i;for(const b of $('scenes').children)b.setAttribute('aria-current',+b.dataset.i===i);say()}}
 function say(){
- const o=S.open;$('song').hidden=$('shut').hidden=!o;$('face').hidden=!o||Math.abs(Math.sin(view.yaw/2))<.02&&view.pitch===null;$('go').textContent=!o?'Open':S.play?'Pause':'Play';$('song').textContent=Sound.file?'Change song':'Choose song';
+ $('go').hidden=false; const o=S.open;$('song').hidden=$('shut').hidden=!o;$('face').hidden=!o||Math.abs(Math.sin(view.yaw/2))<.02&&view.pitch===null;$('go').textContent=!o?'Open':S.play?'Pause':'Play';$('song').textContent=Sound.file?'Change song':'Choose song';
  $('msg').textContent=note||(!o?'Click the album to take out the record':S.drag?'Winding the day':hovered==='car'?'Tap the car to make it jump':hovered==='sleeve'?'Click a page to fold the album':hovered==='disc'?'Turn the record to wind the day':sceneNow===1?'The power is out. Move the pointer to shine a light':Sound.blocked?'Tap anywhere to turn the sound on':Sound.file?`Playing ${Sound.file}`:Sound.standIn?'Playing the album’s own music':'Loading the song');
 }
 
@@ -399,8 +409,8 @@ function say(){
 (async()=>{
  await Promise.all(Object.entries(ART).map(([k,s])=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>{ims[k]=i;loadTex(i,k);ok()};i.onerror=no;i.src=s})));
  build();size();addEventListener('resize',size);say();requestAnimationFrame(frame);
- const song=async()=>{for(const n of SONGS)try{await Sound.use(encodeURIComponent(n),'Thank You by Dido',location.protocol!=='file:');return true}catch{}};
- if(/[?&]check/.test(location.search)){const d=document.createElement('pre');d.style.cssText='position:fixed;left:8px;right:8px;top:46%;margin:0;padding:8px;background:#000c;color:#fff;font:12px/1.4 monospace;white-space:pre-wrap;pointer-events:none;z-index:9';document.body.append(d);let n=0,er='';const c=()=>{n++;requestAnimationFrame(c)};c();addEventListener('error',e=>er=e.message);setInterval(()=>{d.textContent='v9  '+n+' fps\n'+Sound.info+(still?'\nreduced motion':'')+(er?'\n'+er:'');n=0},1000)}
+ const song=async()=>{for(const n of SONGS)try{await Sound.use(encodeURIComponent(n)+(n===SONGS[0]?'#t='+TRACK.start:''),'Thank You by Dido',location.protocol!=='file:');return true}catch{}};
+ if(/[?&]check/.test(location.search)){const d=document.createElement('pre');d.style.cssText='position:fixed;left:8px;right:8px;top:46%;margin:0;padding:8px;background:#000c;color:#fff;font:12px/1.4 monospace;white-space:pre-wrap;pointer-events:none;z-index:9';document.body.append(d);let n=0,er='';const c=()=>{n++;requestAnimationFrame(c)};c();addEventListener('error',e=>er=e.message);setInterval(()=>{d.textContent='v11  '+n+' fps\n'+Sound.info+(still?'\nreduced motion':'')+(er?'\n'+er:'');n=0},1000)}
  await song();Sound.ready();say()
 })();
 }
