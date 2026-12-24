@@ -41,7 +41,7 @@ body.drop::after{content:"Drop the song to play it";position:fixed;inset:14px;bo
 @media(max-width:760px){
  aside{width:auto;right:var(--gut);top:14px}h1{font-size:26px;margin-bottom:10px}h1 br{display:none}
  #scenes{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#scenes button{grid-template-columns:minmax(0,1fr);gap:6px;font-size:13px;align-content:start}
- footer{flex-wrap:wrap;gap:2px 16px}#msg{flex-basis:100%}#go{margin-left:auto}
+ footer{flex-wrap:wrap;gap:2px 16px}#msg{flex-basis:100%}body.web #song{display:none}#go{margin-left:auto}
  #tube{width:auto;right:var(--gut);bottom:96px;display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:flex-end;gap:12px;pointer-events:none}#tube iframe{flex:none;pointer-events:auto}#tube figcaption{margin:0;max-width:110px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -56,6 +56,7 @@ body.drop::after{content:"Drop the song to play it";position:fixed;inset:14px;bo
 <figure id="tube"><div id="yt"></div><figcaption>Music: Dido, “Thank You” (1999)</figcaption></figure>
 <footer id="foot">
  <p id="msg" aria-live="polite">Click the album to take out the record</p>
+ <button id="dido" hidden>Play with Dido</button>
  <button id="song" hidden>Choose song</button>
  <button id="face" hidden>Face front</button>
  <button id="shut" hidden>Close</button>
@@ -223,7 +224,7 @@ function build(){
 }
 
 /* ───────── 시간 = 노래의 현재 위치. 판·차·해·달·빛이 모두 이 값 하나로 움직인다 ───────── */
-const S={open:false,o:0,peek:0,play:false,cycle:DAY,slip:0,drag:null,hold:0};
+const S={open:false,o:0,peek:0,play:false,cycle:DAY,slip:0,tv:0,drag:null,hold:0};
 const flick=p=>Math.sin(p*2600)>.1;                               // 꺼지기 직전의 깜빡임: 빛과 소리가 같이 끊긴다
 const now=()=>S.drag==='disc'?S.hold:Sound.time();
 const wrapNow=()=>now()+S.slip;
@@ -240,20 +241,24 @@ const Sound=(()=>{
  const hz=m=>440*2**((m-69)/12);
  const env=(t,a,g,d)=>{const e=ac.createGain();e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(g,t+a);e.gain.exponentialRampToValueAtTime(.0008,t+a+d);e.connect(out);return e};
  const osc=(type,f,t,d,to)=>{const o=ac.createOscillator();o.type=type;o.frequency.value=f;o.connect(to);o.start(t);o.stop(t+d+.1);return o};
- const pluck=(m,t,g)=>{const e=env(t,.004,g,1.1),f=ac.createBiquadFilter();f.frequency.setValueAtTime(3200,t);f.frequency.exponentialRampToValueAtTime(500,t+.5);f.connect(e);e.connect(send);osc('triangle',hz(m),t,1.2,f);osc('sawtooth',hz(m)*1.002,t,1.2,f).detune.value=4};
+ const keys=(m,t,g,d=2.2)=>{const e=env(t,.006,g,d),f=hz(m),o=osc('sine',f,t,d,e),k=ac.createGain(),h=ac.createGain();e.connect(send);k.gain.setValueAtTime(f*1.1,t);k.gain.exponentialRampToValueAtTime(f*.08,t+d*.5);k.connect(o.frequency);osc('sine',f,t,d,k);h.gain.value=.05;h.connect(e);osc('sine',f*4,t,.3,h)};   // 전자피아노
+ const pluck=(m,t,g)=>{const e=env(t,.004,g,.9),f=ac.createBiquadFilter();f.frequency.setValueAtTime(1900,t);f.frequency.exponentialRampToValueAtTime(420,t+.4);f.connect(e);e.connect(send);osc('triangle',hz(m),t,1,f)};
  const bell=(m,t,g)=>{const e=env(t,.006,g,2.4);e.connect(send);osc('sine',hz(m),t,2.5,e);const k=ac.createGain();k.gain.value=.22;k.connect(e);osc('sine',hz(m)*3.01,t,2.5,k)};
- const pad=(ms,t,d,g)=>{const e=ac.createGain(),f=ac.createBiquadFilter();f.frequency.value=900;e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(g,t+d*.4);e.gain.linearRampToValueAtTime(0,t+d*1.25);f.connect(e);e.connect(out);for(const m of ms)for(const c of [-6,6])osc('sawtooth',hz(m),t,d*1.3,f).detune.value=c};
+ const pad=(ms,t,d,g)=>{const e=ac.createGain(),f=ac.createBiquadFilter();f.frequency.value=720;e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(g,t+d*.4);e.gain.linearRampToValueAtTime(0,t+d*1.25);f.connect(e);e.connect(out);for(const m of ms)for(const c of [-6,6])osc('sawtooth',hz(m),t,d*1.3,f).detune.value=c};
  const hit=(t,type,fr,g,d)=>{const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=noise;f.type=type;f.frequency.value=fr;s.connect(f);f.connect(env(t,.001,g,d));s.start(t,Math.random()*.5,d+.1)};
- const kick=t=>{const o=osc('sine',120,t,.3,env(t,.002,.5,.24));o.frequency.exponentialRampToValueAtTime(42,t+.12)};
- // 노래를 넣기 전까지 흐르는 임시 음악(직접 작곡, 80 BPM · 16마디 = 하루)
- const CH=[[47,59,62,66,69,73],[43,59,62,66,69,74],[50,57,62,64,66,69],[45,57,62,64,69,71]],ARP=[1,3,2,4,5,3,4,2],MEL=[78,null,76,74,null,73,null,69,71,null,74,null,73,69,null,null];
- function beat(b,t){b=mod(b,64);const bar=b>>2,q=b&3,c=CH[bar&3],E=.75,off=bar===9||bar===10,night=bar>=11&&bar<15;
-  if(off){if(b===36){const o=osc('sawtooth',98,t,1.8,env(t,.01,.16,1.7));o.frequency.exponentialRampToValueAtTime(18,t+1.7);osc('sine',hz(35),t,6,env(t,1.2,.16,4.6))}if(b===42)bell(81,t,.05);return}
-  if(!q)pad(c.slice(1,5),t,3,night?.026:.018);
-  if(q===0||q===2)osc('sine',hz(c[0]-(c[0]>47?12:0)),t,.9,env(t,.01,.3,q?.5:1));
-  for(let i=0;i<2;i++)pluck(c[ARP[(q*2+i+bar*3)%8]],t+i*E/2+(i?.02:0),(night?.05:.075)*(i?.75:1));
-  if(bar>1&&bar!==11){if(q===0||q===2&&bar&1)kick(t);if(q===1||q===3)hit(t,'bandpass',1700,.13,.13);for(let i=0;i<2;i++)hit(t+i*E/2,'highpass',7800,i?.045:.025,.05)}
-  if(night&&MEL[(b-44)%16])bell(MEL[(b-44)%16],t,.085)}
+ const kick=t=>{const o=osc('sine',95,t,.3,env(t,.004,.34,.22));o.frequency.exponentialRampToValueAtTime(42,t+.12)};
+ // 기본 음악(직접 작곡, 80 BPM · 16마디 = 하루): 낮은 느긋하게, 해질녘에 내려앉고, 정전에 멈췄다가, 달이 뜨면 종소리 선율
+ const C={Eb:[39,58,62,65,67],Cm:[36,58,60,63,67],Ab:[44,55,60,63,67],Bb:[46,56,60,63,65],Gm:[43,58,62,65,70],Fm:[41,56,60,63,67]},
+  BARS=['Eb','Cm','Ab','Bb','Eb','Cm','Ab','Gm','Fm','Fm','Fm','Ab','Gm','Cm','Ab','Bb'],ARP=[1,3,2,4,3,2,4,3],
+  DAYM={9:74,11:75,13:72,17:70,19:72,25:74,26:77,29:75},MOON={44:79,46:77,47:75,48:74,51:70,52:75,54:74,55:72,56:67,59:70,60:72,62:74};
+ function beat(b,t){b=mod(b,64);const bar=b>>2,q=b&3,c=C[BARS[bar]],E=.75,off=bar===9||bar===10,night=bar>=11&&bar<15;
+  if(off){if(b===36){const o=osc('sawtooth',98,t,1.8,env(t,.01,.16,1.7));o.frequency.exponentialRampToValueAtTime(18,t+1.7);osc('sine',hz(29),t,6,env(t,1.2,.16,4.6))}if(b===42)bell(82,t,.05);return}
+  if(!q){pad(c.slice(1),t,3,night?.03:.02);c.slice(1).forEach((m,i)=>keys(m,t+i*.018,.075,2.8))}
+  if(q===2)c.slice(2).forEach((m,i)=>keys(m,t+E/2+i*.012,.045,1.4));                                             // 반 박 늦게 한 번 더
+  if(q===0)osc('sine',hz(c[0]),t,1.5,env(t,.02,.27,1.4));if(q===2)osc('sine',hz(c[0]),t+E/2,.8,env(t+E/2,.02,.17,.7));
+  if(night||bar>3&&bar<9)for(let i=0;i<2;i++)pluck(c[ARP[(q*2+i)%8]]+12,t+i*E/2+(i?.03:0),(night?.032:.026)*(i?.7:1));
+  if(bar>1&&bar!==11){if(!q||q===2&&bar&1)kick(t);if(q&1)hit(t,'bandpass',1500,.07,.12);for(let i=0;i<2;i++)hit(t+i*E/2+(i?.03:0),'highpass',7000,i?.022:.012,.05)}
+  if(DAYM[b])keys(DAYM[b],t,.07,1.8);if(MOON[b])bell(MOON[b],t,.075)}
  const raw=()=>el?el.currentTime-(tr?tr.start:0):waiting?0:ac?ac.currentTime-t0:frozen;
  setInterval(()=>{if(!ac||el||waiting||!S.play||S.drag==='disc')return;const E=S.cycle/64,t=raw();if(next<t/E)next=Math.ceil(t/E);while(next*E<t+(document.hidden?1.4:.18)){beat(next,t0+next*E+.01);next++}},40);
  // 정전: 지지직거리다 툭 꺼지며 노래가 작아지고, 달이 뜨면 돌아온다
@@ -273,7 +278,7 @@ const Sound=(()=>{
   level(){if(!S.play)return 0;if(!el){const b=raw()/(S.cycle/64),bar=mod(b,64)>>2;return bar===9||bar===10?0:Math.exp(-mod(b,2)*3)}if(tr){const b=raw()*tr.bpm/60,k=Math.floor(b);return Math.exp(-(b-k)*3.2)*(k&1?.6:1)*duck(mod(raw()/S.cycle,1))}if(!el.wired)return 0;an.getByteFrequencyData(bins);let s=0;for(let i=1;i<7;i++)s+=bins[i];return clamp((s/6/255-.55)*2.2)},
   get video(){return !!el&&!!el.video},
   attach(a,label){const was=S.play;this.stop();boot();if(!was)ac.suspend();el=a;name=label;setCycle();lastV=-1;if(tr)a.currentTime=tr.start;S.slip=0;if(was)this.play()},
-  eject(){if(!el)return;el.pause();el=tr=null;name='';S.cycle=DAY;t0=ac.currentTime;next=0;if(S.play)this.play()},
+  eject(){if(!el)return;const t=mod(raw()/S.cycle,1)*DAY;el.pause();el=tr=null;name='';S.cycle=DAY;S.slip=0;t0=ac.currentTime-t;next=Math.ceil(t/(DAY/64));if(S.play)this.play()},
   use(src,label,wire){return new Promise((ok,no)=>{const a=new Audio;a.preload='auto';a.loop=true;a.onerror=no;a.onloadedmetadata=()=>{const was=S.play;this.stop();if(url&&url!==src)URL.revokeObjectURL(url);url=src.startsWith('blob:')?src:null;
     boot();if(!was)ac.suspend();el=a;name=label;if(wire){try{const m=ac.createMediaElementSource(a);m.connect(an);m.connect(songG);a.wired=true}catch{}}setCycle();lastV=-1;if(tr)a.currentTime=tr.start;S.slip=0;if(was)this.play();ok()};a.src=src})}};
 })();
@@ -292,7 +297,7 @@ const tube=()=>new Promise((ok,no)=>{
   else if(n===2&&S.play&&!S.drag&&clock()>hold)toggle(false);
   else if(n===0){a.currentTime=TRACK.from;P.playVideo()}};
  window.onYouTubeIframeAPIReady=()=>{P=new YT.Player('yt',{width:200,height:200,videoId:VIDEO.id,playerVars:{playsinline:1,rel:0,disablekb:1,fs:0,iv_load_policy:3},
-  events:{onReady:()=>{clearTimeout(dead);ok(a)},onStateChange:e=>change(e.data),onError:()=>{no();if(Sound.is(a)){Sound.eject();say()}}}})};
+  events:{onReady:()=>{clearTimeout(dead);ok(a)},onStateChange:e=>change(e.data),onError:()=>{no();if(Sound.is(a)){note=SORRY;Sound.eject();say()}}}})};
  const j=document.createElement('script');j.src='https://www.youtube.com/iframe_api';j.onerror=no;document.head.append(j)});
 function toggle(on=!S.play){S.play=on;on?Sound.play():Sound.stop();say()}
 function open(on){if(S.open===on)return;S.open=on;document.body.classList.toggle('shut',!on);view.yaw=0;view.vy=0;view.pitch=null;toggle(on)}
@@ -318,7 +323,7 @@ function size(){W=innerWidth;H=innerHeight;dpr=Math.min(devicePixelRatio||1,2);g
 let last=0,inkNow='';
 const frame=t=>{requestAnimationFrame(frame);step(t)};
 function step(t){
- const dt=clamp((t-last)/1000,0,.05);last=Math.max(last,t);const secs=t/1000;
+ const dt=clamp((t-last)/1000,0,.05);last=Math.max(last,t);const secs=t/1000;S.tv+=((Sound.video?1:0)-S.tv)*Math.min(1,dt*5);
  S.o=clamp(S.o+(S.open?dt:-dt*1.5)/(still?.01:3.5));const pull=ease(S.o/.27),o=clamp((S.o-.25)/.75);S.peek+=((!S.open&&hovered==='sleeve'?1:0)-S.peek)*(1-Math.exp(-dt*9));
  S.slip*=Math.exp(-dt*(still?60:3.2));if(Math.abs(S.slip)<.002)S.slip=0;
  if(S.drag==='disc'&&S.play)S.hold+=dt;const T=wrapNow(),p=mod(T/S.cycle,1),lv=Sound.level();Sound.mix();G.pulse.value+=(lv-G.pulse.value)*.4;day(p,o);
@@ -341,9 +346,9 @@ function step(t){
  const op=ease(o/.7),wide=W>760,baseP=mix(.1,.36,op),want=view.pitch??baseP;
  if(!M.down&&view.vy){view.yaw=clamp(view.yaw+view.vy*dt,-YAW,YAW);view.vy*=Math.exp(-dt*3);if(Math.abs(view.vy)<.01)view.vy=0}
  const e=still?1:1-Math.exp(-dt*7);view.y+=(view.yaw-view.y)*e;view.p+=(want-view.p)*e;
- const tan=Math.tan(14*PI/180),hh=mix(mix(1.42,1.62,pull),2.36,op),hw=mix(wide?2.1:mix(1.3,1.95,pull),wide?2.55:2.05,op),d=Math.max(hh/tan,hw/tan/cam.aspect)+mix(0,!wide&&Sound.video?1.6:.35,op),cx=mix(.42*pull,0,op),cy=mix(1,1.66,op);
+ const tan=Math.tan(14*PI/180),hh=mix(mix(1.42,1.62,pull),2.36,op),hw=mix(wide?2.1:mix(1.3,1.95,pull),wide?2.55:2.05,op),d=Math.max(hh/tan,hw/tan/cam.aspect)+mix(0,wide?.35:mix(.35,1.6,S.tv),op),cx=mix(.42*pull,0,op),cy=mix(1,1.66,op);
  cam.position.set(cx+Math.sin(view.y)*Math.cos(view.p)*d,cy+Math.sin(view.p)*d,Math.cos(view.y)*Math.cos(view.p)*d);cam.lookAt(cx,cy,0);
- cam.setViewOffset(W,H,wide?-Math.min(70,W*.04):0,wide?0:Sound.video?mix(-H*.03,34,op):-H*.03,W,H);cam.updateMatrixWorld();
+ cam.setViewOffset(W,H,wide?-Math.min(70,W*.04):0,wide?0:mix(-H*.03,34,op*S.tv),W,H);cam.updateMatrixWorld();
 
  // 해와 달. 해가 도시 뒤로 지고, 정전이 되고, 달이 떠오른다
  air.rotation.y=view.y;air.visible=o>.6;const rise=ease((o-.6)/.4);
@@ -394,6 +399,13 @@ addEventListener('keydown',e=>{if(e.target.closest('button')&&(e.key===' '||e.ke
 /* ───────── 노래 넣기 ───────── */
 const label=n=>n.replace(/\.[^.]+$/,'');let note='';
 async function take(f){if(!f)return;note='';try{await Sound.use(URL.createObjectURL(f),label(f.name),true);if(!S.open)open(true);else if(!S.play)toggle(true)}catch{note='That file couldn’t be played. Try an MP3, M4A or WAV.'}say()}
+const SORRY='The Dido video can’t play here, so the album plays its own music';
+/* Dido는 누른 사람에게만: 그때 유튜브를 불러와 하루의 처음부터 같이 시작한다. 다시 누르면 기본 음악으로 */
+let web=false,vid=null,busy=false;
+$('dido').onclick=async()=>{if(busy)return;note='';if(Sound.video){Sound.eject();return say()}
+ busy=true;note='Loading the Dido video';say();
+ try{vid=vid||await tube();const t=mod(wrapNow()/S.cycle,1)*DAY;note='';Sound.attach(vid,'Thank You by Dido');S.slip=t<2?t:t-DAY;if(S.open&&!S.play)toggle(true)}catch{note=SORRY}
+ busy=false;say()};
 $('song').onclick=()=>$('file').click();$('file').onchange=e=>{take(e.target.files[0]);e.target.value=''};
 let over=0;addEventListener('dragenter',e=>{e.preventDefault();over++;document.body.classList.add('drop')});addEventListener('dragover',e=>e.preventDefault());addEventListener('dragleave',()=>{if(--over<=0){over=0;document.body.classList.remove('drop')}});
 addEventListener('drop',e=>{e.preventDefault();over=0;document.body.classList.remove('drop');take(e.dataTransfer.files[0])});
@@ -404,8 +416,8 @@ $('scenes').onclick=e=>{const b=e.target.closest('button');if(b)jump(SCENES[b.da
 $('go').onclick=()=>S.open?toggle():open(true);$('shut').onclick=()=>open(false);$('face').onclick=()=>{view.yaw=0;view.pitch=null;view.vy=0;say()};
 let sceneNow=-1;function scene(p){const i=p>=.93||p<.5625?0:p<.69?1:2;if(i!==sceneNow){sceneNow=i;for(const b of $('scenes').children)b.setAttribute('aria-current',+b.dataset.i===i);say()}}
 function say(){
- const o=S.open;$('tube').classList.toggle('on',o&&Sound.video);$('song').hidden=$('shut').hidden=!o;$('face').hidden=!o||Math.abs(Math.sin(view.yaw/2))<.02&&view.pitch===null;$('go').textContent=!o?'Open':S.play?'Pause':'Play';$('song').textContent=Sound.file?'Change song':'Choose song';
- $('msg').textContent=note||(!o?'Click the album to take out the record':S.drag?'Winding the day':hovered==='car'?'Tap the car to make it jump':hovered==='sleeve'?'Click a page to fold the album':hovered==='disc'?'Turn the record to wind the day':sceneNow===1?'The power is out. Move the pointer to shine a light':Sound.file?`Playing ${Sound.file}`:Sound.standIn?'Stand-in music. The song can’t load here, so choose the file to hear it':'Loading the song');
+ const o=S.open;$('tube').classList.toggle('on',o&&Sound.video);$('dido').hidden=!o||!web;$('dido').textContent=Sound.video?'Play without Dido':'Play with Dido';$('song').hidden=$('shut').hidden=!o;$('face').hidden=!o||Math.abs(Math.sin(view.yaw/2))<.02&&view.pitch===null;$('go').textContent=!o?'Open':S.play?'Pause':'Play';$('song').textContent=Sound.file?'Change song':'Choose song';
+ $('msg').textContent=note||(!o?'Click the album to take out the record':S.drag?'Winding the day':hovered==='car'?'Tap the car to make it jump':hovered==='sleeve'?'Click a page to fold the album':hovered==='disc'?'Turn the record to wind the day':sceneNow===1?'The power is out. Move the pointer to shine a light':Sound.file?`Playing ${Sound.file}`:Sound.standIn?'Playing the album’s own music':'Loading the song');
 }
 
 /* ───────── 시작 ───────── */
@@ -413,9 +425,8 @@ function say(){
  await Promise.all(Object.entries(ART).map(([k,s])=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>{ims[k]=i;loadTex(i,k);ok()};i.onerror=no;i.src=s})));
  build();size();addEventListener('resize',size);say();requestAnimationFrame(frame);
  const song=async()=>{for(const n of SONGS)try{await Sound.use(encodeURIComponent(n),'Thank You by Dido',location.protocol!=='file:');return true}catch{}},
-  video=async()=>{if(location.protocol==='file:')return;try{Sound.attach(await tube(),'Thank You by Dido');return true}catch{}},
-  here=/^(|localhost|127\.0\.0\.1)$/.test(location.hostname)&&!/[?&]youtube/.test(location.search);                // 내 컴퓨터에서는 노래 파일부터, 웹에서는 유튜브부터 (주소 끝에 ?youtube를 붙이면 미리 볼 수 있다)
- here?await song()||await video():await video()||await song();Sound.ready();say()
+  here=/^(|localhost|127\.0\.0\.1)$/.test(location.hostname)&&!/[?&]web/.test(location.search);                // 내 컴퓨터에서는 노래 파일, 웹에서는 기본 음악 (주소 끝에 ?web을 붙이면 미리 볼 수 있다)
+ web=!(here&&await song())&&location.protocol!=='file:';document.body.classList.toggle('web',web);Sound.ready();say()
 })();
 }
 </script>
