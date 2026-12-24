@@ -219,8 +219,8 @@ const flick=p=>Math.sin(p*2600)>.1;                               // 꺼지기 �
 const now=()=>S.drag==='disc'?S.hold:Sound.time();
 const wrapNow=()=>now()+S.slip;
 const Sound=(()=>{
- let ac=null,out,an,bins,el=null,name='',t0=0,frozen=0,next=0,noise,crackle,send,url=null,tr=null,waiting=true,songG,fx,zap,lastP=0,lastV=-1;
- const boot=()=>{if(ac)return;ac=new(window.AudioContext||window.webkitAudioContext)();out=ac.createGain();out.gain.value=0;const c=ac.createDynamicsCompressor();out.connect(c);c.connect(ac.destination);
+ let ac=null,out,an,bins,el=null,name='',t0=0,frozen=0,next=0,noise,crackle,send,url=null,tr=null,waiting=true,pend=null,late=0,songG,fx,zap,lastP=0,lastV=-1;
+ const boot=()=>{if(ac)return;ac=new(window.AudioContext||window.webkitAudioContext)();try{navigator.audioSession.type='playback'}catch{}out=ac.createGain();out.gain.value=0;const c=ac.createDynamicsCompressor();out.connect(c);c.connect(ac.destination);
   an=ac.createAnalyser();an.fftSize=512;an.smoothingTimeConstant=.55;bins=new Uint8Array(an.frequencyBinCount);songG=ac.createGain();songG.connect(ac.destination);
   noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   const dl=ac.createDelay(1),fb=ac.createGain(),lp=ac.createBiquadFilter();dl.delayTime.value=.5625;fb.gain.value=.36;lp.frequency.value=2200;send=ac.createGain();send.gain.value=.3;send.connect(dl);dl.connect(lp);lp.connect(fb);fb.connect(dl);lp.connect(out);
@@ -260,15 +260,20 @@ const Sound=(()=>{
   lastP=p;zap.gain.setTargetAtTime(on?cut?.13:el&&p>.572&&p<.685&&Math.sin(t*31)*Math.sin(t*4.7)>.9?.045:0:0,t,.005);fx.gain.setTargetAtTime(on&&el?smooth((p-.543)/.012)*(1-smooth((p-.67)/.05)):0,t,.03)}
  setInterval(mix_,40);
  const setCycle=()=>{const d=el&&isFinite(el.duration)?el.duration:0;tr=d&&Math.abs(d-TRACK.length)<.6?TRACK:null;S.cycle=tr?64*60/tr.bpm:d?d/Math.max(1,Math.round(d/DAY)):DAY};
- return{time:raw,ready(){waiting=false;if(!el&&ac){t0=ac.currentTime;next=0}},get standIn(){return !el&&!waiting},mix:mix_,get file(){return name},get dur(){return tr?tr.to-tr.from:el&&isFinite(el.duration)?el.duration:0},
-  play(){boot();ac.resume();if(el){out.gain.setTargetAtTime(0,ac.currentTime,.1);const p=el.play();p&&p.catch(()=>{S.play=false;say()})}else out.gain.setTargetAtTime(.9,ac.currentTime,.25)},
-  stop(){if(el)el.pause();else if(ac)ac.suspend()},
+ return{time:raw,ready(){if(!waiting)return;waiting=false;if(!el&&ac){t0=ac.currentTime;next=0}},get standIn(){return !el&&!waiting},mix:mix_,get file(){return name},get dur(){return tr?tr.to-tr.from:el&&isFinite(el.duration)?el.duration:0},
+  play(){boot();ac.resume();
+   // 폰은 누르기 전에는 노래를 불러오지 않는다: 누른 순간 재생을 걸어 불러오게 하고, 그래도 늦으면 기본 음악으로 먼저 움직인다
+   if(!el&&pend){pend.play().catch(()=>{});clearTimeout(late);late=setTimeout(()=>{if(!el&&S.play){this.ready();say()}},5000)}
+   if(el){out.gain.setTargetAtTime(0,ac.currentTime,.1);const p=el.play();p&&p.catch(()=>{S.play=false;say()})}else out.gain.setTargetAtTime(.9,ac.currentTime,.25)},
+  stop(){if(el)el.pause();else{if(pend)pend.pause();if(ac)ac.suspend()}},
+  back(){if(!S.play||!ac)return;ac.resume();if(el&&el.paused)this.play()},
   seek(t){if(el){const d=this.dur;el.currentTime=tr?tr.from+mod(t+tr.start-tr.from,d):d?mod(t,d):0}else if(ac){t0=ac.currentTime-t;next=Math.ceil(t/(S.cycle/64))}else frozen=t},
   hush(on){if(el)el.muted=on;else if(ac)out.gain.setTargetAtTime(on?.0:.9,ac.currentTime,.05)},
   level(){if(!S.play)return 0;if(!el){const b=raw()/(S.cycle/64),bar=mod(b,64)>>2;return bar===9||bar===10?0:Math.exp(-mod(b,2)*3)}if(tr){const b=raw()*tr.bpm/60,k=Math.floor(b);return Math.exp(-(b-k)*3.2)*(k&1?.6:1)*duck(mod(raw()/S.cycle,1))}if(!el.wired)return 0;an.getByteFrequencyData(bins);let s=0;for(let i=1;i<7;i++)s+=bins[i];return clamp((s/6/255-.55)*2.2)},
-  use(src,label,wire){return new Promise((ok,no)=>{const a=new Audio;a.preload='auto';a.loop=true;a.onerror=no;a.onloadedmetadata=()=>{const was=S.play;this.stop();if(url&&url!==src)URL.revokeObjectURL(url);url=src.startsWith('blob:')?src:null;
+  use(src,label,wire){return new Promise((ok,no)=>{const a=new Audio;a.preload='auto';a.loop=true;a.onerror=()=>{if(pend===a)pend=null;no()};pend=a;a.onloadedmetadata=()=>{a.onloadedmetadata=null;pend=null;clearTimeout(late);const was=S.play;if(!was){a.pause();this.stop()}else if(el)el.pause();if(url&&url!==src)URL.revokeObjectURL(url);url=src.startsWith('blob:')?src:null;
     boot();if(!was)ac.suspend();el=a;name=label;if(wire){try{const m=ac.createMediaElementSource(a);m.connect(an);m.connect(songG);a.wired=true}catch{}}setCycle();lastV=-1;if(tr)a.currentTime=tr.start;S.slip=0;if(was)this.play();ok()};a.src=src})}};
 })();
+for(const n of ['visibilitychange','pageshow'])document.addEventListener(n,()=>{if(!document.hidden)Sound.back()});   // 폰에서 다른 앱에 다녀오면 이어서 재생
 function toggle(on=!S.play){S.play=on;on?Sound.play():Sound.stop();say()}
 function open(on){if(S.open===on)return;S.open=on;document.body.classList.toggle('shut',!on);view.yaw=0;view.vy=0;view.pitch=null;toggle(on)}
 const wind=(from,to)=>{S.slip+=from-to};                        // 건너뛴 시간은 타임랩스처럼 빠르게 따라간다
