@@ -53,7 +53,7 @@ body.drop::after{content:"Drop the song to play it";position:fixed;inset:14px;bo
  <h1>Thank You<br> the Moon</h1>
  <div id="scenes"></div>
 </aside>
-<figure id="tube"><div id="yt"></div><figcaption>Music: Dido, “Thank You” (1999)</figcaption></figure>
+<figure id="tube"><div id="yt"></div><figcaption>Music: Dido, “Thank You” (1999)<br>Video: 7clouds</figcaption></figure>
 <footer id="foot">
  <p id="msg" aria-live="polite">Click the album to take out the record</p>
  <button id="dido" hidden>Play with Dido</button>
@@ -76,7 +76,7 @@ const SONGS=['Dido_-_Thank_You_(mp3.pm).m4a','thank-you.mp3','thank-you.m4a','th
 const TRACK={length:218.4,bpm:80,start:33.36,from:24.36,to:216.36};
 /* 웹에 올린 페이지에서는 노래 파일 대신 유튜브의 공식 음원(Dido - Topic)을 재생한다. 위 박자표와 길이가 같은 앨범 버전
    VIDEO.shift  영상이 노래 파일보다 늦게(+) 또는 일찍(-) 시작하면 그 차이(초) */
-const VIDEO={id:'Ezi1Owv_rag',shift:0};
+const VIDEO={id:'X_OoBKccXWM',shift:+(new URLSearchParams(location.search).get('shift')||0)||0};   // 주소 끝에 ?shift=-0.5처럼 붙여 박자를 맞춰볼 수 있다
 const DAY=48,TURNS=8;      // TURNS = 하루 동안 판이 도는 바퀴 수
 const SCENES=[{at:.02,art:'tcity',name:'The city runs on the light'},{at:.5625,art:'tdark',name:'Until the light went out'},{at:.765,art:'cover',name:'Thank you the moon'}];
 /* 하루의 색: 시각(0–1) · 하늘 위/아래 · 종이에 닿는 빛 · 해·달빛 · 도시 전기 · 어둠 */
